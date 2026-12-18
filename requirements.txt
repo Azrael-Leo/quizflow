@@ -1,0 +1,5 @@
+Flask
+Flask-SocketIO
+gunicorn
+simple-websocket
+psycopg[binary]
