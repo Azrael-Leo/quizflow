@@ -1,0 +1,609 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QuizFlow - Teacher (Host)</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.5/socket.io.min.js"></script>
+</head>
+<body>
+    <div class="app-shell">
+        <aside class="brand-sidebar">
+            <div class="mascot-box">
+                <img src="{{ url_for('static', filename='mascot.png') }}" alt="QuizFlow Mascot" class="mascot-img"
+                     onerror="this.outerHTML='<svg class=\'mascot-img\' viewBox=\'0 0 200 220\' xmlns=\'http://www.w3.org/2000/svg\'><polygon points=\'100,15 145,140 55,140\' fill=\'#F47421\'/><polygon points=\'100,15 118,65 82,65\' fill=\'#FFD166\'/><polygon points=\'55,115 25,155 60,145\' fill=\'#E63946\'/><polygon points=\'145,115 175,155 140,145\' fill=\'#E63946\'/><circle cx=\'85\' cy=\'95\' r=\'12\' fill=\'#FFF\'/><circle cx=\'115\' cy=\'95\' r=\'12\' fill=\'#FFF\'/><circle cx=\'87\' cy=\'95\' r=\'6\' fill=\'#1E293B\'/><circle cx=\'117\' cy=\'95\' r=\'6\' fill=\'#1E293B\'/><path d=\'M85 116 Q100 130 115 116\' stroke=\'#1E293B\' stroke-width=\'5\' fill=\'none\' stroke-linecap=\'round\'/><polygon points=\'80,140 120,140 100,185\' fill=\'#FFD166\'/></svg>'">
+            </div>
+        </aside>
+
+        <main class="main-stage">
+
+            <!-- 1. CREATE / EDIT QUIZ -->
+            <div id="screen-create" class="screen">
+                <h1 class="stage-title" id="create-screen-title">CREATE QUIZ</h1>
+                <p class="stage-subtitle">
+                    Login sebagai: <strong>{{ username }}</strong> —
+                    <a href="/logout" style="color: #FFD166; font-weight: 700; text-decoration: none;">Logout</a>
+                </p>
+
+                <div class="white-card">
+                    <!-- Penanda saat sedang mengedit kuis tersimpan -->
+                    <div id="edit-quiz-banner" class="edit-banner" hidden></div>
+
+                    <div class="form-group">
+                        <label for="quiz-title">Judul Kuis</label>
+                        <input type="text" id="quiz-title" class="input-field" placeholder="Contoh: Kuis Pemrograman Python">
+                    </div>
+
+                    <div class="form-group">
+                        <label for="q-text">Pertanyaan</label>
+                        <input type="text" id="q-text" class="input-field" placeholder="Tulis pertanyaan di sini...">
+                    </div>
+
+                    <div class="grid-2">
+                        <input type="text" id="opt-a" class="input-field" placeholder="Option A">
+                        <input type="text" id="opt-b" class="input-field" placeholder="Option B">
+                        <input type="text" id="opt-c" class="input-field" placeholder="Option C">
+                        <input type="text" id="opt-d" class="input-field" placeholder="Option D">
+                    </div>
+
+                    <div class="form-group">
+                        <label for="correct-idx">Kunci Jawaban Benar</label>
+                        <select id="correct-idx" class="select-field">
+                            <option value="0">Option A</option>
+                            <option value="1">Option B</option>
+                            <option value="2">Option C</option>
+                            <option value="3">Option D</option>
+                        </select>
+                    </div>
+
+                    <button type="button" id="btn-submit-question" class="btn btn-blue btn-block" onclick="addOrUpdateQuestion()">+ Tambah Soal</button>
+                    <button type="button" id="btn-cancel-q-edit" class="btn btn-white btn-block" style="margin-top: 8px;" onclick="cancelEditQuestion()" hidden>Batal Edit Soal</button>
+
+                    <div id="draft-list"></div>
+
+                    <div class="btn-row">
+                        <a href="/" class="btn btn-white">Back to Home</a>
+                        <button type="button" id="btn-cancel-quiz-edit" class="btn btn-white" onclick="cancelEditQuiz()" hidden>Batal Edit</button>
+                        <button type="button" id="btn-save-quiz" class="btn btn-orange" onclick="saveQuiz()">Save Quiz</button>
+                    </div>
+                    <p id="save-status-msg" style="color: #16A34A; font-weight: 700; margin-top: 12px; text-align: center;" hidden></p>
+                </div>
+
+                <div class="white-card">
+                    <p class="card-label">Kuis Pribadi Tersimpan</p>
+                    <div id="saved-quizzes">Memuat daftar kuis...</div>
+                </div>
+            </div>
+
+            <!-- 2. WAITING ROOM -->
+            <div id="screen-lobby" class="screen" hidden>
+                <h1 class="stage-title">YOUR QUIZ IS READY!</h1>
+                <p class="stage-subtitle" id="lobby-title">Bagikan kode PIN ini kepada murid untuk bergabung</p>
+
+                <div class="pin-card" id="room-pin">------</div>
+
+                <p class="stage-subtitle">WAITING FOR PLAYERS (<strong id="player-count">0</strong>)</p>
+                <div class="chip-list" id="lobby-players"></div>
+
+                <div class="btn-row">
+                    <button type="button" class="btn btn-white" onclick="closeHostRoom()">Back to Home</button>
+                    <button type="button" class="btn btn-orange" onclick="startQuiz()">START QUIZ</button>
+                </div>
+                <p id="lobby-error-msg" style="color: #FDE047; font-weight: 700; margin-top: 12px; min-height: 22px; text-align: center;"></p>
+            </div>
+
+            <!-- 2.5 TIMER PERSIAPAN SELAMA 5 DETIK -->
+            <div id="screen-prepare" class="screen" hidden>
+                <h1 class="stage-title" id="prepare-title">GET READY!</h1>
+                <p class="stage-subtitle">Soal akan segera tampil di layar...</p>
+
+                <div class="white-card">
+                    <div class="countdown-badge" id="host-prepare-timer">5</div>
+                    <p class="card-label">Peserta Aktif: <strong id="prepare-player-count">0</strong></p>
+                </div>
+            </div>
+
+            <!-- 3. SHOW QUESTION & OPTION (IN 10 SEC) -> SHOW THE CORRECT ANSWER -->
+            <div id="screen-question" class="screen" hidden>
+                <div class="hud-bar">
+                    <span id="q-counter">Soal 1 / 1</span>
+                    <span class="timer-pill">Waktu: <span id="host-timer">10</span> dtk</span>
+                    <span>Menjawab: <span id="answer-progress">0 / 0</span></span>
+                </div>
+
+                <h1 class="stage-title">WAITING FOR STUDENT TO ANSWER...</h1>
+
+                <div class="white-card">
+                    <h2 class="question-heading" id="host-question-text">Pertanyaan...</h2>
+                    <div class="options-grid" id="host-options"></div>
+
+                    <div id="answer-banner" class="answer-feedback" hidden>
+                        <p class="status-banner-text" id="answer-status-text"></p>
+                        <button type="button" class="btn btn-orange" id="btn-next-step" onclick="nextQuestion()">NEXT</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 4. SCOREBOARD UNTUK TOP 1-10 -->
+            <div id="screen-scoreboard" class="screen" hidden>
+                <h1 class="stage-title">LEADERBOARD</h1>
+                <p class="stage-subtitle">Top 1 - 10 Peringkat Akhir</p>
+
+                <div class="white-card">
+                    <table class="leaderboard-table">
+                        <thead>
+                            <tr>
+                                <th>Student</th>
+                                <th>Score</th>
+                            </tr>
+                        </thead>
+                        <tbody id="host-leaderboard-body"></tbody>
+                    </table>
+                </div>
+
+                <div class="btn-row">
+                    <button type="button" class="btn btn-white" onclick="closeHostRoom()">Return to Home</button>
+                </div>
+            </div>
+
+        </main>
+    </div>
+
+    <script>
+        const socket = io();
+        let draftQuestions = [];
+        let savedQuizzesCache = [];
+        let editingQuizId = null;
+        let editingQuestionIndex = null;
+        let currentPin = null;
+        let currentQNumber = 0;
+        let totalQuestions = 0;
+        let activePlayersCount = 0;
+
+        function escapeHtml(text) {
+            return String(text ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function showScreen(id) {
+            document.querySelectorAll('.screen').forEach(el => el.hidden = true);
+            document.getElementById(id).hidden = false;
+        }
+
+        function clearQuestionInputs() {
+            document.getElementById('q-text').value = '';
+            document.getElementById('opt-a').value = '';
+            document.getElementById('opt-b').value = '';
+            document.getElementById('opt-c').value = '';
+            document.getElementById('opt-d').value = '';
+            document.getElementById('correct-idx').value = '0';
+        }
+
+        function updateQuestionFormUI() {
+            const btnSubmit = document.getElementById('btn-submit-question');
+            const btnCancel = document.getElementById('btn-cancel-q-edit');
+
+            if (editingQuestionIndex !== null) {
+                btnSubmit.textContent = 'Simpan Perubahan Soal';
+                btnCancel.hidden = false;
+            } else {
+                btnSubmit.textContent = '+ Tambah Soal';
+                btnCancel.hidden = true;
+            }
+        }
+
+        function updateQuizModeUI(editingTitle = '') {
+            const heading = document.getElementById('create-screen-title');
+            const banner = document.getElementById('edit-quiz-banner');
+            const btnSave = document.getElementById('btn-save-quiz');
+            const btnCancelQuiz = document.getElementById('btn-cancel-quiz-edit');
+
+            if (editingQuizId !== null) {
+                heading.textContent = 'EDIT QUIZ';
+                banner.textContent = `Sedang mengedit kuis: "${editingTitle}" — ubah judul, soal, atau jawaban lalu klik "Simpan Perubahan".`;
+                banner.hidden = false;
+                btnSave.textContent = 'Simpan Perubahan';
+                btnCancelQuiz.hidden = false;
+            } else {
+                heading.textContent = 'CREATE QUIZ';
+                banner.hidden = true;
+                btnSave.textContent = 'Save Quiz';
+                btnCancelQuiz.hidden = true;
+            }
+        }
+
+        function addOrUpdateQuestion() {
+            const question = document.getElementById('q-text').value.trim();
+            const opts = [
+                document.getElementById('opt-a').value.trim(),
+                document.getElementById('opt-b').value.trim(),
+                document.getElementById('opt-c').value.trim(),
+                document.getElementById('opt-d').value.trim()
+            ];
+            const correctIdx = parseInt(document.getElementById('correct-idx').value, 10);
+
+            if (!question || opts.some(o => !o)) {
+                alert('Pertanyaan dan keempat pilihan jawaban wajib diisi!');
+                return;
+            }
+
+            const newItem = {
+                question: question,
+                options: opts,
+                answer: opts[correctIdx]
+            };
+
+            if (editingQuestionIndex !== null) {
+                draftQuestions[editingQuestionIndex] = newItem;
+                editingQuestionIndex = null;
+            } else {
+                draftQuestions.push(newItem);
+            }
+
+            clearQuestionInputs();
+            updateQuestionFormUI();
+            document.getElementById('save-status-msg').hidden = true;
+            renderDraftList();
+        }
+
+        function editDraft(index) {
+            const item = draftQuestions[index];
+            if (!item) return;
+
+            editingQuestionIndex = index;
+            document.getElementById('q-text').value = item.question;
+            document.getElementById('opt-a').value = item.options[0] || '';
+            document.getElementById('opt-b').value = item.options[1] || '';
+            document.getElementById('opt-c').value = item.options[2] || '';
+            document.getElementById('opt-d').value = item.options[3] || '';
+
+            const correctIdx = item.options.indexOf(item.answer);
+            document.getElementById('correct-idx').value = String(correctIdx >= 0 ? correctIdx : 0);
+
+            updateQuestionFormUI();
+            renderDraftList();
+            document.getElementById('q-text').scrollIntoView({ behavior: 'smooth', block: 'center' });
+            document.getElementById('q-text').focus();
+        }
+
+        function cancelEditQuestion() {
+            editingQuestionIndex = null;
+            clearQuestionInputs();
+            updateQuestionFormUI();
+            renderDraftList();
+        }
+
+        function removeDraft(index) {
+            draftQuestions.splice(index, 1);
+
+            if (editingQuestionIndex === index) {
+                editingQuestionIndex = null;
+                clearQuestionInputs();
+                updateQuestionFormUI();
+            } else if (editingQuestionIndex !== null && editingQuestionIndex > index) {
+                editingQuestionIndex -= 1;
+            }
+
+            renderDraftList();
+        }
+
+        function renderDraftList() {
+            const container = document.getElementById('draft-list');
+            if (draftQuestions.length === 0) {
+                container.innerHTML = '';
+                return;
+            }
+
+            const labels = ['A', 'B', 'C', 'D'];
+            container.innerHTML = '<p class="card-label" style="margin-top:16px;">Daftar Soal (' + draftQuestions.length + ')</p>' +
+                draftQuestions.map((item, idx) => {
+                    const isEditing = (idx === editingQuestionIndex);
+                    const optsPreview = item.options
+                        .map((opt, i) => `${labels[i]}: ${escapeHtml(opt)}`)
+                        .join(' &nbsp;|&nbsp; ');
+
+                    return `
+                        <div class="list-item-row ${isEditing ? 'is-editing' : ''}">
+                            <div>
+                                <strong>${idx + 1}. ${escapeHtml(item.question)}</strong>
+                                ${isEditing ? '<span class="editing-pill">Sedang diedit</span>' : ''}<br>
+                                <small class="option-preview">${optsPreview}</small><br>
+                                <small><strong>Kunci:</strong> ${escapeHtml(item.answer)}</small>
+                            </div>
+                            <div class="item-actions">
+                                <button type="button" class="btn btn-warning btn-sm" onclick="editDraft(${idx})">Edit</button>
+                                <button type="button" class="btn btn-danger btn-sm" onclick="removeDraft(${idx})">Hapus</button>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+        }
+
+        function startEditSavedQuiz(quizId) {
+            const quiz = savedQuizzesCache.find(q => q.id === quizId);
+            if (!quiz) return;
+
+            editingQuizId = quiz.id;
+            editingQuestionIndex = null;
+            document.getElementById('quiz-title').value = quiz.title;
+            draftQuestions = quiz.questions.map(q => ({
+                question: q.question,
+                options: [...q.options],
+                answer: q.answer
+            }));
+
+            clearQuestionInputs();
+            updateQuestionFormUI();
+            updateQuizModeUI(quiz.title);
+            document.getElementById('save-status-msg').hidden = true;
+            renderDraftList();
+            document.getElementById('screen-create').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+
+        function cancelEditQuiz() {
+            editingQuizId = null;
+            editingQuestionIndex = null;
+            document.getElementById('quiz-title').value = '';
+            draftQuestions = [];
+            clearQuestionInputs();
+            updateQuestionFormUI();
+            updateQuizModeUI();
+            renderDraftList();
+        }
+
+        async function saveQuiz() {
+            const titleInput = document.getElementById('quiz-title');
+            const statusEl = document.getElementById('save-status-msg');
+            const title = titleInput.value.trim();
+            statusEl.hidden = true;
+
+            if (editingQuestionIndex !== null) {
+                const proceed = confirm(
+                    'Anda sedang mengedit salah satu soal dan belum menekan "Simpan Perubahan Soal". Tetap simpan kuis tanpa menerapkan perubahan pada soal tersebut?'
+                );
+                if (!proceed) return;
+            }
+
+            if (!title || draftQuestions.length === 0) {
+                alert('Isi judul kuis dan tambahkan minimal 1 soal!');
+                return;
+            }
+
+            const isEditing = (editingQuizId !== null);
+            const url = isEditing ? `/api/quizzes/${editingQuizId}` : '/api/quizzes';
+            const method = isEditing ? 'PUT' : 'POST';
+
+            const res = await fetch(url, {
+                method: method,
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ title: title, questions: draftQuestions })
+            });
+
+            if (res.status === 401) {
+                window.location.href = '/login';
+                return;
+            }
+
+            const data = await res.json();
+            if (res.ok) {
+                cancelEditQuiz();
+                statusEl.textContent = isEditing
+                    ? `Perubahan kuis "${title}" berhasil disimpan!`
+                    : `Kuis "${title}" berhasil disimpan! Klik "Buat Room" di daftar bawah untuk memulai.`;
+                statusEl.hidden = false;
+                await loadSavedQuizzes();
+            } else {
+                alert(data.error || 'Gagal menyimpan kuis');
+            }
+        }
+
+        async function loadSavedQuizzes() {
+            const res = await fetch('/api/quizzes');
+            if (res.status === 401) {
+                window.location.href = '/login';
+                return;
+            }
+
+            const quizzes = await res.json();
+            savedQuizzesCache = quizzes;
+            const container = document.getElementById('saved-quizzes');
+
+            if (quizzes.length === 0) {
+                container.innerHTML = '<p>Belum ada kuis tersimpan di akun Anda.</p>';
+                return;
+            }
+
+            container.innerHTML = quizzes.map(q => `
+                <div class="list-item-row">
+                    <div>
+                        <strong>${escapeHtml(q.title)}</strong><br>
+                        <small>${q.questions.length} Soal</small>
+                    </div>
+                    <div class="item-actions">
+                        <button type="button" class="btn btn-blue btn-sm" onclick="startFromSaved(${q.id})">Buat Room</button>
+                        <button type="button" class="btn btn-warning btn-sm" onclick="startEditSavedQuiz(${q.id})">Edit</button>
+                        <button type="button" class="btn btn-danger btn-sm" onclick="deleteSavedQuiz(${q.id})">Hapus</button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function startFromSaved(quizId) {
+            socket.emit('create_game', { quiz_id: quizId });
+        }
+
+        async function deleteSavedQuiz(quizId) {
+            if (!confirm('Hapus kuis ini secara permanen?')) return;
+            const res = await fetch(`/api/quizzes/${quizId}`, { method: 'DELETE' });
+            if (res.status === 401) {
+                window.location.href = '/login';
+                return;
+            }
+            if (res.ok) {
+                if (editingQuizId === quizId) {
+                    cancelEditQuiz();
+                    document.getElementById('save-status-msg').hidden = true;
+                }
+                await loadSavedQuizzes();
+            } else {
+                const data = await res.json();
+                alert(data.error || 'Gagal menghapus kuis');
+            }
+        }
+
+        socket.on('create_error', (data) => alert(data.message));
+
+        socket.on('game_created', (data) => {
+            currentPin = data.pin;
+            totalQuestions = data.total_questions;
+            activePlayersCount = 0;
+            document.getElementById('lobby-title').textContent = `Kuis: ${data.title} — Bagikan PIN ke siswa`;
+            document.getElementById('room-pin').textContent = data.pin;
+            document.getElementById('lobby-players').innerHTML = '';
+            document.getElementById('player-count').textContent = '0';
+            document.getElementById('lobby-error-msg').textContent = '';
+            showScreen('screen-lobby');
+        });
+
+        socket.on('update_lobby', (data) => {
+            const players = Object.values(data.players);
+            activePlayersCount = players.length;
+            document.getElementById('player-count').textContent = activePlayersCount;
+            document.getElementById('prepare-player-count').textContent = activePlayersCount;
+            document.getElementById('lobby-players').innerHTML = players
+                .map(p => `<span class="player-chip">${escapeHtml(p.name)}</span>`)
+                .join('');
+
+            if (activePlayersCount >= 1) {
+                document.getElementById('lobby-error-msg').textContent = '';
+            }
+        });
+
+        socket.on('player_left', (data) => {
+            activePlayersCount = data.total_players;
+            document.getElementById('player-count').textContent = activePlayersCount;
+            document.getElementById('prepare-player-count').textContent = activePlayersCount;
+            document.getElementById('answer-progress').textContent = `${data.answered} / ${activePlayersCount}`;
+        });
+
+        function startQuiz() {
+            if (!currentPin) return;
+
+            if (activePlayersCount < 1) {
+                document.getElementById('lobby-error-msg').textContent =
+                    'Minimal harus ada 1 player di dalam room untuk memulai kuis!';
+                return;
+            }
+
+            document.getElementById('lobby-error-msg').textContent = '';
+            socket.emit('next_question', { pin: currentPin });
+        }
+
+        socket.on('start_error', (data) => {
+            document.getElementById('lobby-error-msg').textContent = data.message;
+        });
+
+        function nextQuestion() {
+            if (currentPin) {
+                socket.emit('next_question', { pin: currentPin });
+            }
+        }
+
+        socket.on('prepare_question', (data) => {
+            currentQNumber = data.q_number;
+            totalQuestions = data.total_questions;
+            document.getElementById('prepare-title').textContent = `BERSIAP SOAL ${data.q_number} / ${data.total_questions}`;
+            document.getElementById('host-prepare-timer').textContent = data.countdown;
+            document.getElementById('prepare-player-count').textContent = activePlayersCount;
+            showScreen('screen-prepare');
+        });
+
+        socket.on('prepare_timer_update', (data) => {
+            document.getElementById('host-prepare-timer').textContent = data.remaining;
+        });
+
+        socket.on('new_question_host', (data) => {
+            currentQNumber = data.q_number;
+            totalQuestions = data.total_questions;
+            activePlayersCount = data.total_players;
+            document.getElementById('q-counter').textContent = `Soal ${data.q_number} / ${data.total_questions}`;
+            document.getElementById('host-timer').textContent = '10';
+            document.getElementById('answer-progress').textContent = `0 / ${data.total_players}`;
+            document.getElementById('host-question-text').textContent = data.question;
+            document.getElementById('answer-banner').hidden = true;
+
+            const labels = ['A', 'B', 'C', 'D'];
+            document.getElementById('host-options').innerHTML = data.options.map((opt, idx) => `
+                <div class="option-box" data-opt="${escapeHtml(opt)}">${labels[idx]}. ${escapeHtml(opt)}</div>
+            `).join('');
+
+            showScreen('screen-question');
+        });
+
+        socket.on('timer_update', (data) => {
+            document.getElementById('host-timer').textContent = data.remaining;
+        });
+
+        socket.on('update_progress', (data) => {
+            activePlayersCount = data.total;
+            document.getElementById('answer-progress').textContent = `${data.answered} / ${data.total}`;
+        });
+
+        socket.on('show_correct_answer', (data) => {
+            document.querySelectorAll('#host-options .option-box').forEach(box => {
+                if (box.getAttribute('data-opt') === data.correct_answer) {
+                    box.classList.add('correct');
+                } else {
+                    box.classList.add('dimmed');
+                }
+            });
+
+            document.getElementById('answer-status-text').textContent =
+                `${data.message} Kunci Jawaban: ${data.correct_answer}`;
+
+            const btnNext = document.getElementById('btn-next-step');
+            btnNext.textContent = (currentQNumber >= totalQuestions)
+                ? 'VIEW SCORE'
+                : 'NEXT QUESTION';
+
+            document.getElementById('answer-banner').hidden = false;
+        });
+
+        socket.on('game_over_host', (data) => {
+            const tbody = document.getElementById('host-leaderboard-body');
+            if (data.leaderboard.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="2">Tidak ada peserta.</td></tr>';
+            } else {
+                tbody.innerHTML = data.leaderboard.map(row => `
+                    <tr class="${row.connected === false ? 'is-offline' : ''}">
+                        <td>
+                            ${row.rank}. ${escapeHtml(row.name)}
+                            ${row.connected === false ? '<span class="offline-badge">Offline</span>' : ''}
+                        </td>
+                        <td>${row.score} pts</td>
+                    </tr>
+                `).join('');
+            }
+            showScreen('screen-scoreboard');
+        });
+
+        function closeHostRoom() {
+            if (currentPin) {
+                socket.emit('close_room', { pin: currentPin });
+                setTimeout(() => {
+                    window.location.href = '/';
+                }, 150);
+            } else {
+                window.location.href = '/';
+            }
+        }
+
+        loadSavedQuizzes();
+    </script>
+</body>
+</html>
