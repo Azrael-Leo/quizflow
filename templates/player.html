@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QuizFlow - Student (Player)</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.5/socket.io.min.js"></script>
+</head>
+<body>
+    <div class="app-shell">
+        <aside class="brand-sidebar">
+            <div class="mascot-box">
+                <img src="{{ url_for('static', filename='mascot.png') }}" alt="QuizFlow Mascot" class="mascot-img"
+                     onerror="this.outerHTML='<svg class=\'mascot-img\' viewBox=\'0 0 200 220\' xmlns=\'http://www.w3.org/2000/svg\'><polygon points=\'100,15 145,140 55,140\' fill=\'#F47421\'/><polygon points=\'100,15 118,65 82,65\' fill=\'#FFD166\'/><polygon points=\'55,115 25,155 60,145\' fill=\'#E63946\'/><polygon points=\'145,115 175,155 140,145\' fill=\'#E63946\'/><circle cx=\'85\' cy=\'95\' r=\'12\' fill=\'#FFF\'/><circle cx=\'115\' cy=\'95\' r=\'12\' fill=\'#FFF\'/><circle cx=\'87\' cy=\'95\' r=\'6\' fill=\'#1E293B\'/><circle cx=\'117\' cy=\'95\' r=\'6\' fill=\'#1E293B\'/><path d=\'M85 116 Q100 130 115 116\' stroke=\'#1E293B\' stroke-width=\'5\' fill=\'none\' stroke-linecap=\'round\'/><polygon points=\'80,140 120,140 100,185\' fill=\'#FFD166\'/></svg>'">
+            </div>
+        </aside>
+
+        <main class="main-stage">
+
+            <!-- 1. ENTER GAME CODE & CHOOSE A NICKNAME -->
+            <div id="screen-join" class="screen">
+                <h1 class="stage-title">ENTER GAME CODE</h1>
+                <p class="stage-subtitle">Masukkan kode PIN dari layar guru dan nama panggilanmu</p>
+
+                <div class="white-card">
+                    <div class="form-group">
+                        <input type="text" id="input-pin" class="input-field input-center" maxlength="6" placeholder="Enter Code">
+                    </div>
+                    <div class="form-group">
+                        <input type="text" id="input-name" class="input-field input-center" placeholder="Your Nickname">
+                    </div>
+                    <div class="btn-row btn-row-pair">
+                        <a href="/" class="btn btn-white">Back to Home</a>
+                        <button type="button" class="btn btn-orange" onclick="joinGame()">JOIN</button>
+                    </div>
+                    <p id="join-error-msg" class="error-text"></p>
+                </div>
+            </div>
+
+            <!-- 2. YOU'RE IN! (WAITING ROOM PLAYER) -->
+            <div id="screen-waiting" class="screen" hidden>
+                <h1 class="stage-title">YOU'RE IN!</h1>
+                <p class="stage-subtitle">Menunggu guru memulai permainan</p>
+
+                <div class="white-card">
+                    <p class="card-label">YOUR NICKNAME</p>
+                    <div class="highlight-value" id="welcome-player">Player</div>
+                    <p class="card-label">GAME PIN: <strong id="display-pin">------</strong></p>
+                    <div class="info-pill">Game Will Start Soon</div>
+                </div>
+            </div>
+
+            <!-- 2.5 TIMER PERSIAPAN 5 DETIK -->
+            <div id="screen-prepare" class="screen" hidden>
+                <h1 class="stage-title" id="player-prepare-title">GET READY!</h1>
+                <p class="stage-subtitle">Perhatikan layarmu, soal dimulai dalam...</p>
+
+                <div class="white-card">
+                    <div class="countdown-badge" id="player-prepare-timer">5</div>
+                </div>
+            </div>
+
+            <!-- 3. CHOOSE YOUR ANSWER -->
+            <div id="screen-play" class="screen" hidden>
+                <div class="hud-bar">
+                    <span id="player-q-num">Soal 1</span>
+                    <span class="timer-pill">Sisa Waktu: <span id="player-timer">15</span> dtk</span>
+                </div>
+
+                <h1 class="stage-title">Choose Your Answer</h1>
+
+                <div class="white-card">
+                    <h2 class="question-heading" id="player-question-text">Pertanyaan...</h2>
+                    <div class="options-grid" id="player-options"></div>
+                </div>
+            </div>
+
+            <!-- 4. CORRECT / NOT QUITE! -->
+            <div id="screen-result" class="screen" hidden>
+                <h1 class="stage-title" id="result-title">Correct</h1>
+                <p class="stage-subtitle" id="result-subtitle">Hasil jawabanmu untuk soal ini</p>
+
+                <div class="white-card">
+                    <p class="card-label">POIN DIPEROLEH</p>
+                    <div class="highlight-value" id="result-points">+0 Poin</div>
+                    <p>Total Skor Anda: <strong id="result-total-score">0</strong></p>
+                    <div class="info-pill">Menunggu soal berikutnya...</div>
+                </div>
+            </div>
+
+            <!-- 5. FINISHED (RINGKASAN PRIBADI + LEADERBOARD PUBLIK) -->
+            <div id="screen-scoreboard" class="screen" hidden>
+                <h1 class="stage-title">Finished</h1>
+                <p class="stage-subtitle">Cek peringkat akhirmu pada papan skor di bawah ini</p>
+
+                <div class="white-card">
+                    <p class="card-label">YOUR NICKNAME</p>
+                    <div class="highlight-value" id="my-final-name">Player</div>
+
+                    <!-- Ringkasan pribadi (hanya terlihat oleh player sendiri) -->
+                    <div class="result-stats-grid">
+                        <div class="stat-box">
+                            <span class="stat-label">Peringkat</span>
+                            <strong class="stat-value" id="my-final-rank">#1</strong>
+                        </div>
+                        <div class="stat-box is-accuracy">
+                            <span class="stat-label">Benar</span>
+                            <strong class="stat-value" id="my-final-correct">0 / 0</strong>
+                        </div>
+                        <div class="stat-box">
+                            <span class="stat-label">Skor Akhir</span>
+                            <strong class="stat-value" id="my-final-score">0</strong>
+                        </div>
+                    </div>
+
+                    <!-- Tabel publik (tanpa kolom jumlah benar) -->
+                    <table class="leaderboard-table">
+                        <thead>
+                            <tr>
+                                <th>Rank</th>
+                                <th>Student</th>
+                                <th class="col-right">Score</th>
+                            </tr>
+                        </thead>
+                        <tbody id="player-leaderboard-body"></tbody>
+                    </table>
+
+                    <div class="info-pill">Menunggu guru menutup room...</div>
+                </div>
+            </div>
+
+            <!-- 6. ROOM CLOSED (PENGGANTI ALERT BROWSER) -->
+            <div id="screen-room-closed" class="screen" hidden>
+                <h1 class="stage-title">ROOM CLOSED</h1>
+                <p class="stage-subtitle">Sesi kuis telah berakhir</p>
+
+                <div class="white-card">
+                    <div class="alert-badge-icon" aria-hidden="true">!</div>
+                    <p class="card-label">PEMBERITAHUAN</p>
+                    <p class="closed-message-text" id="room-closed-message">
+                        Guru telah menutup room kuis.
+                    </p>
+
+                    <div class="btn-row">
+                        <a href="/" class="btn btn-orange">Return to Home</a>
+                        <a href="/player" class="btn btn-white">Gabung Kuis Lain</a>
+                    </div>
+                </div>
+            </div>
+
+        </main>
+    </div>
+
+    <script>
+        const socket = io();
+        let activePin = null;
+        let playerName = '';
+        let hasAnswered = false;
+
+        window.addEventListener('beforeunload', () => {
+            if (socket && socket.connected) {
+                socket.disconnect();
+            }
+        });
+
+        function showScreen(id) {
+            document.querySelectorAll('.screen').forEach(el => el.hidden = true);
+            document.getElementById(id).hidden = false;
+        }
+
+        function joinGame() {
+            const pin = document.getElementById('input-pin').value.trim();
+            const name = document.getElementById('input-name').value.trim();
+            document.getElementById('join-error-msg').textContent = '';
+
+            if (!pin || !name) {
+                document.getElementById('join-error-msg').textContent = 'PIN dan Nama wajib diisi!';
+                return;
+            }
+            socket.emit('player_join', { pin: pin, name: name });
+        }
+
+        socket.on('join_error', (data) => {
+            document.getElementById('join-error-msg').textContent = data.message;
+        });
+
+        socket.on('join_success', (data) => {
+            activePin = data.pin;
+            playerName = data.name;
+            document.getElementById('welcome-player').textContent = playerName;
+            document.getElementById('display-pin').textContent = activePin;
+            showScreen('screen-waiting');
+        });
+
+        socket.on('prepare_question', (data) => {
+            document.getElementById('player-prepare-title').textContent = `GET READY! (${data.q_number}/${data.total_questions})`;
+            document.getElementById('player-prepare-timer').textContent = data.countdown;
+            showScreen('screen-prepare');
+        });
+
+        socket.on('prepare_timer_update', (data) => {
+            document.getElementById('player-prepare-timer').textContent = data.remaining;
+        });
+
+        socket.on('new_question_player', (data) => {
+            hasAnswered = false;
+            document.getElementById('player-q-num').textContent = `Soal ${data.q_number} / ${data.total_questions}`;
+            document.getElementById('player-timer').textContent = '15';
+            document.getElementById('player-question-text').textContent = data.question;
+
+            const labels = ['A', 'B', 'C', 'D'];
+            const container = document.getElementById('player-options');
+            container.innerHTML = '';
+
+            data.options.forEach((opt, idx) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'option-btn';
+                btn.textContent = `${labels[idx]}. ${opt}`;
+                btn.onclick = () => submitAnswer(opt);
+                container.appendChild(btn);
+            });
+
+            showScreen('screen-play');
+        });
+
+        socket.on('timer_update', (data) => {
+            document.getElementById('player-timer').textContent = data.remaining;
+        });
+
+        function submitAnswer(chosenOption) {
+            if (hasAnswered) return;
+            hasAnswered = true;
+            socket.emit('submit_answer', { pin: activePin, answer: chosenOption });
+        }
+
+        socket.on('answer_received', (data) => {
+            const titleEl = document.getElementById('result-title');
+            const subEl = document.getElementById('result-subtitle');
+
+            if (data.timed_out) {
+                titleEl.textContent = 'TIME UP!';
+                subEl.textContent = 'Waktu habis sebelum kamu memilih jawaban';
+            } else if (data.is_correct) {
+                titleEl.textContent = 'Correct';
+                subEl.textContent = 'Kamu menjawab pertanyaan ini dengan tepat!';
+            } else {
+                titleEl.textContent = 'NOT QUITE!';
+                subEl.textContent = 'Jangan menyerah, coba lagi di soal berikutnya!';
+            }
+
+            document.getElementById('result-points').textContent = `+${data.points} Poin`;
+            document.getElementById('result-total-score').textContent = data.total_score;
+            showScreen('screen-result');
+        });
+
+        socket.on('game_over_player', (data) => {
+            const totalQ = data.total_questions ?? 0;
+            const myCorrect = data.my_correct ?? 0;
+
+            document.getElementById('my-final-name').textContent = playerName;
+            document.getElementById('my-final-rank').textContent = `#${data.my_rank}`;
+            document.getElementById('my-final-correct').textContent = `${myCorrect} / ${totalQ}`;
+            document.getElementById('my-final-score').textContent = data.my_score;
+
+            const tbody = document.getElementById('player-leaderboard-body');
+            tbody.innerHTML = data.leaderboard.map(row => {
+                const isMe = (row.name === playerName) && (row.connected !== false);
+                const classes = [
+                    isMe ? 'is-me' : '',
+                    row.connected === false ? 'is-offline' : ''
+                ].filter(Boolean).join(' ');
+
+                return `
+                    <tr class="${classes}">
+                        <td>#${row.rank}</td>
+                        <td>
+                            ${row.name}${isMe ? ' (Anda)' : ''}
+                            ${row.connected === false ? '<span class="offline-badge">Offline</span>' : ''}
+                        </td>
+                        <td class="col-right">${row.score}</td>
+                    </tr>
+                `;
+            }).join('');
+
+            showScreen('screen-scoreboard');
+        });
+
+        socket.on('room_closed', (data) => {
+            activePin = null;
+            document.getElementById('room-closed-message').textContent =
+                data.message || 'Guru telah menutup room kuis.';
+            showScreen('screen-room-closed');
+        });
+    </script>
+</body>
+</html>
