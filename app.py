@@ -10,7 +10,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 app = Flask(__name__)
 app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'rahasia-quiz-flow-lokal')
 
-# [REVISI] ping_timeout dilonggarkan ke 15 detik agar sinyal HP yang berkedip tidak mudah disconnect
+# ping_timeout dilonggarkan ke 15 detik agar sinyal HP yang berkedip tidak mudah disconnect
 socketio = SocketIO(
     app,
     cors_allowed_origins="*",
@@ -540,10 +540,10 @@ def handle_player_join(data):
 
     if (pin in active_games) and (active_games[pin]['status'] == 'LOBBY'):
         join_room(pin)
-        # [REVISI] Tambahkan status connected: True
         active_games[pin]['players'][request.sid] = {
             'name': name,
             'score': 0,
+            'correct_count': 0,
             'connected': True
         }
         emit('join_success', {'pin': pin, 'name': name}, to=request.sid)
@@ -585,21 +585,23 @@ def handle_next_question(data):
         socketio.start_background_task(run_prepare_countdown, pin, q_idx, 5)
     else:
         game['status'] = 'FINISHED'
-        # [REVISI] Sertakan semua pemain (online & yang sempat terputus) beserta status connected
+        total_q = len(questions)
         sorted_players = sorted(
             [
                 {
                     'sid': sid,
                     'name': p['name'],
                     'score': p['score'],
+                    'correct_count': p.get('correct_count', 0),
                     'connected': p.get('connected', True)
                 }
                 for sid, p in game['players'].items()
             ],
-            key=lambda x: x['score'],
+            key=lambda x: (x['score'], x['correct_count']),
             reverse=True
         )
 
+        # Leaderboard publik untuk Host (tanpa jumlah benar per pemain)
         top_10 = [
             {
                 'rank': idx + 1,
@@ -611,6 +613,7 @@ def handle_next_question(data):
         ]
         emit('game_over_host', {'leaderboard': top_10}, to=game['host_sid'])
 
+        # Leaderboard publik untuk Player (tanpa jumlah benar pemain lain)
         full_board = [
             {
                 'rank': idx + 1,
@@ -620,12 +623,15 @@ def handle_next_question(data):
             }
             for idx, p in enumerate(sorted_players)
         ]
+        # my_correct & total_questions hanya dikirim secara pribadi ke socket pemain tersebut
         for idx, p in enumerate(sorted_players):
             if p['connected']:
                 emit('game_over_player', {
                     'leaderboard': full_board,
                     'my_rank': idx + 1,
-                    'my_score': p['score']
+                    'my_score': p['score'],
+                    'my_correct': p['correct_count'],
+                    'total_questions': total_q
                 }, to=p['sid'])
 
 
@@ -657,6 +663,7 @@ def handle_submit_answer(data):
         ratio = max(0, (10 - time_taken) / 10)
         points = int(500 + (500 * ratio))
         game['players'][request.sid]['score'] += points
+        game['players'][request.sid]['correct_count'] += 1
 
     emit('answer_received', {
         'is_correct': is_correct,
