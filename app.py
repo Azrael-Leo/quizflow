@@ -400,7 +400,7 @@ def finish_current_question(pin, reason_message):
     }, to=pin)
 
 
-def run_question_timer(pin, q_idx, duration=10):
+def run_question_timer(pin, q_idx, duration=15):
     for remaining in range(duration, -1, -1):
         game = active_games.get(pin)
         if (not game) or (game['current_question'] != q_idx) or (game['status'] != 'QUESTION'):
@@ -445,7 +445,7 @@ def start_question_round(pin, q_idx):
             'total_questions': len(questions)
         }, to=player_sid)
 
-    socketio.start_background_task(run_question_timer, pin, q_idx, 10)
+    socketio.start_background_task(run_question_timer, pin, q_idx, 15)
 
 
 def run_prepare_countdown(pin, q_idx, duration=5):
@@ -660,7 +660,7 @@ def handle_submit_answer(data):
 
     points = 0
     if is_correct:
-        ratio = max(0, (10 - time_taken) / 10)
+        ratio = max(0, (15 - time_taken) / 15)
         points = int(500 + (500 * ratio))
         game['players'][request.sid]['score'] += points
         game['players'][request.sid]['correct_count'] += 1
