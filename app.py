@@ -379,7 +379,7 @@ def finish_current_question(pin, reason_message):
     game['status'] = 'TIME_UP'
     q_data = game['questions'][game['current_question']]
 
-    # [REVISI] Kirim status timeout hanya ke pemain yang masih terhubung
+    # Kirim status timeout hanya ke pemain yang masih terhubung
     for player_sid, player_info in list(game['players'].items()):
         if player_info.get('connected', True) and (player_sid not in game['answered_sids']):
             socketio.emit('answer_received', {
@@ -400,7 +400,7 @@ def finish_current_question(pin, reason_message):
     }, to=pin)
 
 
-def run_question_timer(pin, q_idx, duration=15):
+def run_question_timer(pin, q_idx, duration=10):
     for remaining in range(duration, -1, -1):
         game = active_games.get(pin)
         if (not game) or (game['current_question'] != q_idx) or (game['status'] != 'QUESTION'):
@@ -644,7 +644,7 @@ def handle_submit_answer(data):
     if (not game) or (game['status'] != 'QUESTION'):
         return
 
-    # [REVISI] Tolak jika pemain tidak ada, sudah offline, atau sudah menjawab
+    # Tolak jika pemain tidak ada, sudah offline, atau sudah menjawab
     if (
         (request.sid not in game['players'])
         or (not game['players'][request.sid].get('connected', True))
@@ -672,7 +672,7 @@ def handle_submit_answer(data):
         'timed_out': False
     }, to=request.sid)
 
-    # [REVISI] Hitung progres hanya berdasarkan pemain yang masih online
+    # Hitung progres hanya berdasarkan pemain yang masih online
     _, active_answered, total_active = get_active_stats(game)
     emit('update_progress', {
         'answered': active_answered,
